@@ -22,14 +22,14 @@ builder.Host.UseSerilog((contexto, configuracion) => configuracion
     .Enrich.FromLogContext());
 
 // 1. Base de Datos
-var connectionString = builder.Configuration.GetConnectionString("DefaultConnection")
-    ?? throw new InvalidOperationException("Falta la cadena DefaultConnection.");
-
+var connectionString = builder.Configuration.GetConnectionString("DefaultConnection");
 var versionMySql = Version.Parse(builder.Configuration["MySql:Version"] ?? "8.4.0");
 
 builder.Services.AddDbContext<AppDbContext>(options =>
     options.UseMySql(
-        connectionString,
+        string.IsNullOrWhiteSpace(connectionString)
+            ? "Server=localhost;Port=3306;Database=catalogo_galactico_db;User=root;Password=none;"
+            : connectionString,
         new MySqlServerVersion(versionMySql),
         mySqlOptions => mySqlOptions.EnableRetryOnFailure()
     ));
@@ -170,9 +170,10 @@ builder.Services.AddHealthChecks();
 
 var app = builder.Build();
 
-// Aplica migraciones pendientes y crea el primer Administrador si no existe
-using (var scope = app.Services.CreateScope())
+// Aplica migraciones pendientes y crea el primer Administrador si hay conexión configurada
+if (!string.IsNullOrWhiteSpace(connectionString))
 {
+    using var scope = app.Services.CreateScope();
     var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
     await db.Database.MigrateAsync();
 
