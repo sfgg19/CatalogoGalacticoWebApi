@@ -45,7 +45,7 @@ public class ManejadorGlobalExcepciones : IExceptionHandler
             {
                 Status = estado,
                 Title = titulo,
-                Extensions = { ["correlationId"] = contexto.Response.Headers["X-Correlation-Id"].ToString() }
+                Extensions = { ["correlationId"] = contexto.Items["CorrelationId"]?.ToString() }
             }
         });
     }
