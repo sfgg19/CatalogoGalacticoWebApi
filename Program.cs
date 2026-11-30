@@ -1,4 +1,5 @@
-﻿using System.Text;
+using System.Net;
+using System.Text;
 using System.Threading.RateLimiting;
 using CatalogoGalacticoApi.Data;
 using CatalogoGalacticoApi.Middleware;
@@ -6,6 +7,7 @@ using CatalogoGalacticoApi.Models;
 using CatalogoGalacticoApi.Services;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
@@ -23,10 +25,13 @@ builder.Host.UseSerilog((contexto, configuracion) => configuracion
 var connectionString = builder.Configuration.GetConnectionString("DefaultConnection")
     ?? throw new InvalidOperationException("Falta la cadena DefaultConnection.");
 
+var versionMySql = Version.Parse(builder.Configuration["MySql:Version"] ?? "8.4.0");
+
 builder.Services.AddDbContext<AppDbContext>(options =>
     options.UseMySql(
         connectionString,
-        ServerVersion.AutoDetect(connectionString)
+        new MySqlServerVersion(versionMySql),
+        mySqlOptions => mySqlOptions.EnableRetryOnFailure()
     ));
 
 // 2. Controladores y Especificación OpenAPI / Swagger con soporte Bearer
@@ -143,15 +148,34 @@ builder.Services.AddAuthorization();
 builder.Services.AddProblemDetails();
 builder.Services.AddExceptionHandler<ManejadorGlobalExcepciones>();
 
+builder.Services.Configure<ForwardedHeadersOptions>(opciones =>
+{
+    opciones.ForwardedHeaders =
+        ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+
+    var redes = builder.Configuration.GetSection("ProxyConfiable:Redes").Get<string[]>() ?? [];
+    foreach (var red in redes)
+    {
+        var partes = red.Split('/');
+        if (partes.Length == 2 &&
+            IPAddress.TryParse(partes[0], out var ip) &&
+            int.TryParse(partes[1], out var prefijo))
+        {
+            opciones.KnownNetworks.Add(new Microsoft.AspNetCore.HttpOverrides.IPNetwork(ip, prefijo));
+        }
+    }
+});
+
+builder.Services.AddHealthChecks();
+
 var app = builder.Build();
 
-app.UseMiddleware<ContextoPeticionMiddleware>();
-app.UseExceptionHandler();
-
-// Seed inicial de Administrador leyendo credenciales desde configuración (User Secrets / env)
+// Aplica migraciones pendientes y crea el primer Administrador si no existe
 using (var scope = app.Services.CreateScope())
 {
     var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+    await db.Database.MigrateAsync();
+
     var config = scope.ServiceProvider.GetRequiredService<IConfiguration>();
     var adminEmail = config["SeedAdmin:Email"]?.Trim().ToLowerInvariant();
     var adminPassword = config["SeedAdmin:Password"];
@@ -180,6 +204,10 @@ using (var scope = app.Services.CreateScope())
     }
 }
 
+app.UseForwardedHeaders();
+app.UseMiddleware<ContextoPeticionMiddleware>();
+app.UseExceptionHandler();
+
 // 7. Activar Swagger UI
 if (app.Environment.IsDevelopment())
 {
@@ -191,11 +219,15 @@ if (app.Environment.IsDevelopment())
     });
 }
 
-app.UseHttpsRedirection();
+if (app.Environment.IsDevelopment() || !string.IsNullOrEmpty(app.Configuration["https_port"]))
+{
+    app.UseHttpsRedirection();
+}
 app.UseCors("PoliticaCors");
 app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();
 app.MapControllers();
+app.MapHealthChecks("/health").DisableRateLimiting();
 
 app.Run();
