@@ -44,3 +44,11 @@ Fragmento extraído de `logs/catalogo-20261127.log` al hacer login con el usuari
 2026-11-27 23:19:50.869 INF cid=149cfca6 ip=::1 ua=[Mozilla/5.0 (Windows NT; Windows NT 10.0; es-BO) WindowsPowerShell/5.1.26100.9818] huella=12e203453236 POST /api/auth/login respondió 200 en 77 ms (usuario anonimo)
 2026-11-27 23:19:50.956 WRN cid=5ed59da6 ip=::1 ua=[curl/8.22.0] huella=14a01dc4e9d6 Acceso denegado (403) al recurso POST /api/planetas en 8 ms (usuario 4)
 ```
+
+---
+
+## Parte 4 · Docker y Render
+
+- **Imagen pública en Docker Hub:** `sergiofabianguerra/catalogogalactico-api:1.0`
+- **URL del servicio en Render:** `https://catalogogalactico-api-1-0.onrender.com`
+- **Ruta de salud:** `https://catalogogalactico-api-1-0.onrender.com/health` (responde `200 OK` - `Healthy`)
