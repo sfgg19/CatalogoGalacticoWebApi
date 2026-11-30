@@ -1,17 +1,19 @@
-﻿# USO_DE_IA.md
+# USO_DE_IA.md
 
 **Herramientas usadas:** Gemini.
 
 **Qué le pedí en momentos clave:**
-- Crear la entidad `Planeta`, relacionarla 1:N con `Eventos` (reemplazando `Ubicacion`) y generar sus DTOs.
-- Implementar `PlanetaService` con LINQ para el reporte analítico.
-- Solucionar los errores de compilación con `.NET 9.0` y `Microsoft.AspNetCore.OpenApi`.
-- Resolver el error de Foreign Key al ejecutar la migración en MySQL.
+- Ayuda para ordenar por partes lo que tenía que hacer primero y qué versiones de paquetes usar en .NET 9.
+- Que me explique desde cero cómo funciona Docker y qué pasos seguir para subir la imagen y publicarla en Render, porque era la primera vez que lo usaba.
+- Revisar por qué al principio me daba error en Render al no tener una base de datos en la nube.
+- Ver por qué el id de correlación desaparecía cuando probaba un error 500.
 
 **Qué acepté:**
-- La lógica de los servicios, los mapeos de DTOs y la sintaxis de las consultas LINQ.
+- La explicación paso a paso de Docker, Docker Hub y Render para poder desplegar el proyecto.
+- El ajuste para que el id de correlación siga saliendo cuando ocurre un error.
+- La idea de poner el orden correcto de los middlewares en `Program.cs`.
 
 **Qué corregí y por qué:**
-- **Controladores:** La IA intentó reescribir `PersonajesController`. Me rehusé a cambiarlo y la obligué a corregir las interfaces (`IPersonajeService`) para respetar mi arquitectura y el uso estricto de `ResultadoOperacion`.
-- **Archivo .csproj:** Al solucionar dependencias, la IA borró mi `UserSecretsId`. Le reclamé el error y exigí un `.csproj` que mantenga mi conexión segura y la versión correcta de `Pomelo MySQL`.
-- **Migraciones en MySQL:** Al fallar la clave foránea `PlanetaId`, la IA sugirió alterar el código C# de la migración. Rechacé la idea y solucioné el problema vaciando los registros de prueba directamente en MySQL usando sentencias `DELETE`, logrando una migración completamente limpia.
+- **Mi código base:** Le frené cuando quiso reescribir mis controladores y servicios; le pedí solo cambios mínimos para no arruinar lo que ya funcionaba.
+- **Rol por defecto:** Cambié el rol por defecto al crear personajes a `Usuario` para no darle permisos de administrador a cualquiera.
+- **Informe:** Acorté y simplifiqué varias partes del informe porque la IA lo escribía demasiado largo y técnico.

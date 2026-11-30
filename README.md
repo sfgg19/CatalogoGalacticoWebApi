@@ -1,177 +1,275 @@
-﻿# Catálogo Galáctico - Web API
+# CatalogoGalacticoApi
 
-API RESTful desarrollada en **.NET 9.0** para gestionar un catálogo de personajes, planetas y eventos históricos. El proyecto implementa una arquitectura modular con servicios, repositorios (EF Core), cifrado de datos sensibles (AES-GCM), hash de contraseñas (Identity) y documentación automática con Swagger.
+API REST de catálogo galáctico (personajes, cartas, planetas, eventos y reportes) hecha con **ASP.NET Core 9**, **EF Core + MySQL**, **JWT**, **Serilog**, **Docker** y desplegada en **Render**.
+
+- **URL en Render:** https://catalogogalactico-api-1-0.onrender.com
+- **Health Check en Render:** https://catalogogalactico-api-1-0.onrender.com/health
+- **Imagen pública en Docker Hub:** `sergiofabianguerra/catalogogalactico-api:1.0`
+
+Hay dos formas de correrla:
+
+- **Opción A – Local:** MySQL instalado en tu máquina + `dotnet run`. Ideal para programar, depurar y probar en los laboratorios.
+- **Opción B – Docker:** API y MySQL en contenedores con `docker compose`. Así se despliega.
 
 ---
 
-## Requisitos Previos (Para la PC de Defensa)
+## Opción A – Correr en local
 
-Antes de empezar, asegúrate de que la computadora del laboratorio tenga instalado lo siguiente:
+### 1. Crear la base de datos y el usuario en MySQL
 
-* **.NET 9.0 SDK** (Obligatorio, si tiene una versión menor, el proyecto no compilará).
-* **MySQL Server** (Corriendo en el puerto 3306) y un cliente (MySQL Workbench, DBeaver o consola).
-* **Git** instalado.
-
----
-
-## PASO 1: Configurar la Base de Datos en MySQL
-
-Primero, debemos crear la base de datos y un usuario exclusivo para la API. Abre tu cliente de MySQL e inicia sesión con el usuario `root`. Ejecuta el siguiente script:
+Con el usuario `root`:
 
 ```sql
--- 1. Crear la base de datos
 CREATE DATABASE catalogo_galactico_db CHARACTER SET utf8mb4;
 
--- 2. Crear el usuario (puedes cambiar 'ClaveSegura123' por la que prefieras)
-CREATE USER 'catalogo_user'@'localhost' IDENTIFIED BY 'ClaveSegura123';
+CREATE USER 'catalogo_user'@'localhost' IDENTIFIED BY 'ElijanUnaClaveSegura';
 
--- 3. Darle todos los permisos sobre esta base de datos
 GRANT ALL PRIVILEGES ON catalogo_galactico_db.* TO 'catalogo_user'@'localhost';
-
--- 4. Aplicar los cambios
 FLUSH PRIVILEGES;
-
 ```
 
-Para comprobar que todo salió bien, conéctate con el nuevo usuario:
+Revisar que entras con el usuario nuevo y que no hay tablas:
 
 ```bash
 mysql -u catalogo_user -p catalogo_galactico_db
-
+SHOW TABLES;
 ```
 
-*(Ingresa la clave cuando la pida. Escribe `SHOW TABLES;` y debería estar vacío).*
-
----
-
-## PASO 2: Clonar y Restaurar el Proyecto
-
-Abre una terminal (PowerShell recomendado) y ejecuta:
+### 2. Clonar y restaurar paquetes
 
 ```powershell
-# 1. Clonar el repositorio
-git clone <URL_DE_TU_REPOSITORIO>
-
-# 2. Entrar a la carpeta del proyecto (Donde está el archivo .csproj)
-cd CatalogoGalacticoApi
-
-# 3. Restaurar dependencias (Descarga Pomelo MySQL, EF Core, Swagger, etc.)
+git clone https://github.com/sfgg19/CatalogoGalacticoWebApi.git
+cd CatalogoGalacticoWebApi
 dotnet restore
-
 ```
 
-*Nota: Si la PC del laboratorio da error de paquetes faltantes, instálalos manualmente con:*
+Si los paquetes no se instalan bien, estos son los comandos:
 
 ```powershell
 dotnet add package Pomelo.EntityFrameworkCore.MySql --version 9.0.0
 dotnet add package Microsoft.EntityFrameworkCore.Design --version 9.0.0
-dotnet add package Microsoft.AspNetCore.OpenApi --version 9.0.0
-dotnet add package Swashbuckle.AspNetCore --version 7.0.0
-
+dotnet add package Microsoft.AspNetCore.Authentication.JwtBearer --version 9.0.0
+dotnet add package Serilog.AspNetCore --version 9.0.0
+dotnet build
 ```
 
----
+### 3. Guardar los secretos con Secret Manager
 
-## PASO 3: Configurar Secret Manager (IMPORTANTE)
-
-Por seguridad, las credenciales no están en el código. Debemos inyectarlas localmente usando `user-secrets`.
-
-Asegúrate de estar en la carpeta donde está el archivo `.csproj` y ejecuta:
-
-**1. Inicializar los secretos del proyecto:**
+Los secretos **nunca** van en `appsettings.json` (ese archivo se sube a git).
 
 ```powershell
 dotnet user-secrets init
-
+dotnet user-secrets set "ConnectionStrings:DefaultConnection" "Server=localhost;Port=3306;Database=catalogo_galactico_db;User=catalogo_user;Password=SU_CLAVE"
 ```
 
-**2. Guardar la Cadena de Conexión:**
-*(Asegúrate de poner el usuario y contraseña que creaste en el Paso 1)*
+Genera **dos claves distintas** de 32 bytes (256 bits) en Base64:
 
-```powershell
-dotnet user-secrets set "ConnectionStrings:DefaultConnection" "Server=127.0.0.1;Port=3306;Database=catalogo_galactico_db;Uid=catalogo_user;Password=ClaveSegura123;SslMode=None;AllowPublicKeyRetrieval=True;Connection Timeout=15;CharSet=utf8mb4;"
-```
-
-**3. Generar y Guardar la Clave de Cifrado (AES-GCM):**
-La API requiere una clave de exactamente 32 bytes (256 bits) en formato Base64 para cifrar las coordenadas de los personajes.
-
-Ejecuta este script en **PowerShell** para generar una clave válida al instante:
-
+Windows (PowerShell):
 ```powershell
 $bytes = New-Object byte[] 32
 [System.Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($bytes)
 [Convert]::ToBase64String($bytes)
-
 ```
 
-*Copia el texto extraño que te devuelve (ej: `vF8a/9s8X...`) y guárdalo en los secretos ejecutando:*
-
-```powershell
-dotnet user-secrets set "Cifrado:Clave" "PEGA_AQUI_LA_CLAVE_GENERADA"
-
+macOS y Linux:
+```bash
+openssl rand -base64 32
 ```
 
-**4. Verificar que se guardaron bien:**
+Guárdalas junto con las credenciales del primer administrador:
 
 ```powershell
+dotnet user-secrets set "Cifrado:Clave" "PEGA_AQUI_LA_PRIMERA_CLAVE"
+dotnet user-secrets set "Jwt:Clave" "PEGA_AQUI_LA_SEGUNDA_CLAVE"
+dotnet user-secrets set "SeedAdmin:Email" "admin@catalogogalactico.com"
+dotnet user-secrets set "SeedAdmin:Password" "AdminGalactico2026!"
 dotnet user-secrets list
-
 ```
 
----
+### 4. Versión de MySQL
 
-## 🏗️ PASO 4: Aplicar Migraciones (Entity Framework Core)
+En `appsettings.json` verifica la versión de MySQL instalada (`SELECT VERSION();`):
 
-Para que EF Core cree las tablas (`Personajes`, `Eventos`, `Planetas`, `Cards`) necesitamos la herramienta `dotnet-ef`.
-
-**1. Instalar la herramienta globalmente (por si la PC no la tiene):**
-
-```powershell
-dotnet tool install --global dotnet-ef --version 9.0.0
-
+```json
+"MySql": { "Version": "8.0.36" }
 ```
 
-**2. Crear la base de datos a partir de las migraciones existentes:**
-
-```powershell
-dotnet ef database update
-
-```
-
-*(Si por alguna razón el comando anterior falla diciendo que no encuentra la cadena de conexión, fuérzalo inyectándole la conexión directa):*
-
-```powershell
-dotnet ef database update --connection "Server=localhost;Port=3306;Database=catalogo_galactico_db;Uid=catalogo_user;Password=ClaveSegura123;SslMode=none"
-
-```
-
----
-
-## ▶️ PASO 5: Ejecutar la API
-
-Con la base de datos lista, arranca el servidor:
+### 5. Correr la API
 
 ```powershell
 dotnet run
-
 ```
 
-Si todo está correcto, la consola te mostrará una URL (ej: `http://localhost:5000`). Abre el navegador y dirígete a:
-👉 **`http://localhost:5000/swagger`**
+Al arrancar, la API:
 
-Allí podrás probar todos los endpoints (CRUD de Planetas, Reportes, Personajes y Eventos).
+1. **Aplica las migraciones pendientes** (crea las tablas). No hace falta correr `dotnet ef database update`.
+2. **Crea el primer Administrador** con `SeedAdmin:Email` / `SeedAdmin:Password`, si no existe ningún personaje con rol `Administrador`.
+
+Swagger (solo en Development): revisa el puerto en consola (ej. `http://localhost:5000/swagger` o `https://localhost:7xxx/swagger`).
+
+### Migraciones con EF (cuando cambies los modelos)
+
+```powershell
+dotnet tool install --global dotnet-ef --version 9.0.0
+dotnet ef --version
+
+dotnet ef migrations add NombreDelCambio
+dotnet ef database update
+```
+
+Si `database update` falla por la conexión:
+```powershell
+dotnet ef database update --connection "Server=127.0.0.1;Port=3306;Database=catalogo_galactico_db;Uid=catalogo_user;Password=TUCLAVE;SslMode=none"
+```
 
 ---
 
-## Troubleshooting / Resolución de Problemas Comunes en Defensa
+## Opción B – Docker paso a paso
 
-Si algo falla al desplegar en otra PC, revisa esta tabla:
+### Paso 0. Requisitos
 
-| Error | Causa Probable | Solución Inmediata |
-| --- | --- | --- |
-| **`dotnet ef no reconocido`** | La herramienta global no está instalada en esa PC. | Ejecuta: `dotnet tool install --global dotnet-ef --version 9.0.0`. Si sigue sin reconocerlo, cierra y abre PowerShell de nuevo. |
-| **`Access denied for user 'catalogo_user'`** | La contraseña en el user-secrets está mal escrita o no le diste `FLUSH PRIVILEGES`. | Vuelve a correr el script SQL de creación de usuario. Luego actualiza el secreto: `dotnet user-secrets set "ConnectionStrings:DefaultConnection" "Server=..."` |
-| **`Target framework net9.0 is not supported`** | La PC del laboratorio tiene instalado .NET 8 o inferior. | Descarga e instala rápidamente el SDK de .NET 9.0 desde la página oficial de Microsoft. |
-| **`Cannot add or update a child row (Foreign Key constraint fails)`** | Al correr la migración, la tabla `Eventos` tenía datos huérfanos sin un `PlanetaId` válido. | Entra a MySQL, ejecuta `DELETE FROM Eventos;` y vuelve a correr `dotnet ef database update`. |
-| **`CryptographicException: The key size is invalid`** | La clave de cifrado guardada en user-secrets no tiene 32 bytes de longitud. | Vuelve a generar la clave con el script de PowerShell del Paso 3, y actualiza el secreto `Cifrado:Clave`. |
-| **Visual Studio / Consola se cuelga al compilar** | Archivos basura (`bin`/`obj`) se trajeron del clonado o generaron conflicto con otra versión. | Ejecuta: `Remove-Item -Recurse -Force bin`, luego `Remove-Item -Recurse -Force obj`, y finalmente `dotnet build`. |
+- [Docker Desktop](https://www.docker.com/products/docker-desktop/) (Windows/macOS) o Docker Engine + plugin Compose (Linux).
+- Comprobar:
+
+```powershell
+docker --version
+docker compose version
+```
+
+### Paso 1. Entender los archivos
+
+| Archivo | Para qué sirve |
+|---|---|
+| [Dockerfile](Dockerfile) | Receta multi-etapa (`.NET 9.0`) para construir la imagen de la API. |
+| [.dockerignore](.dockerignore) | Lo que **no** se copia a la imagen (`bin/`, `obj/`, `logs/`, `.git/`, `.env`...). |
+| [docker-compose.yml](docker-compose.yml) | Levanta la API + MySQL 8.4 juntos, con red, volúmenes y variables. |
+| [.env.example](.env.example) | Plantilla de los secretos. Se copia a `.env`, que **no** se sube a git. |
+
+### Paso 2. Cómo está hecho el Dockerfile
+
+- **Multi-etapa:** compila con `mcr.microsoft.com/dotnet/sdk:9.0` y ejecuta solo con `mcr.microsoft.com/dotnet/aspnet:9.0`.
+- **Caché de capas:** copia primero `CatalogoGalacticoApi.csproj` y corre `dotnet restore` antes de copiar el resto del código.
+- **Usuario no administrador:** crea `/app/logs` con permisos para `$APP_UID` y corre con `USER $APP_UID`.
+- **Puerto explícito:** `ASPNETCORE_HTTP_PORTS=8080` y `EXPOSE 8080`.
+- **HEALTHCHECK:** consulta `GET /health` cada 15s usando `bash` y `/dev/tcp/127.0.0.1/8080`.
+
+### Paso 3. Crear el archivo `.env` con tus secretos
+
+Windows (PowerShell):
+```powershell
+Copy-Item .env.example .env
+```
+
+macOS / Linux:
+```bash
+cp .env.example .env
+```
+
+Reemplaza los valores en `.env` (`MYSQL_ROOT_PASSWORD`, `MYSQL_PASSWORD`, `JWT_CLAVE`, `CIFRADO_CLAVE`, `SEED_ADMIN_EMAIL`, `SEED_ADMIN_PASSWORD`, `CORS_ORIGEN`).
+
+> **Ojo:** si guardas datos cifrados con una `CIFRADO_CLAVE` y luego la cambias, esos datos ya no se pueden descifrar.
+
+### Paso 4. Construir la imagen
+
+```powershell
+docker build -t catalogogalactico-api:1.0 .
+```
+
+### Paso 5. Levantar todo con Docker Compose
+
+```powershell
+docker compose up -d --build
+```
+
+Qué pasa en orden:
+1. Arranca `db` (MySQL 8.4) y crea `catalogo_galactico_db` y `catalogo_user` con las claves del `.env`.
+2. Compose espera a que `db` pase su healthcheck (`condition: service_healthy`).
+3. Arranca `api`: aplica migraciones, crea el administrador inicial y escucha en el puerto `8080`.
+
+Revisar el estado (espera a que `api` diga `healthy`):
+
+```powershell
+docker compose ps
+```
+
+### Paso 6. Probar
+
+```powershell
+curl http://localhost:8080/health
+```
+
+Login con el admin del `.env`:
+
+```powershell
+curl -X POST http://localhost:8080/api/auth/login `
+  -H "Content-Type: application/json" `
+  -d '{"email":"admin@catalogogalactico.com","password":"TU_ADMIN_PASSWORD"}'
+```
+
+> En Docker la API corre en `Production`, por lo que Swagger no se habilita.
+
+### Paso 7. Logs y depuración
+
+```powershell
+docker compose logs -f api            # logs en vivo de la API
+docker compose logs db                # logs de MySQL
+docker compose exec api ls /app/logs  # archivos de log de Serilog (volumen api_logs)
+docker compose exec db mysql -u catalogo_user -p catalogo_galactico_db
+```
+
+Desde tu máquina, MySQL del contenedor está en el puerto **3307** (para no chocar con tu MySQL local en el `3306`).
+
+### Paso 8. Detener y limpiar
+
+```powershell
+docker compose down       # detiene y borra contenedores (mantiene volúmenes)
+docker compose down -v    # además borra volúmenes: base de datos y logs desde cero
+```
+
+### Paso 9. Publicar la imagen en Docker Hub
+
+```powershell
+docker login
+docker tag catalogogalactico-api:latest sergiofabianguerra/catalogogalactico-api:1.0
+docker push sergiofabianguerra/catalogogalactico-api:1.0
+```
+
+### Paso 10. Detrás de un proxy (Render / Nginx)
+
+Por seguridad, la API ignora `X-Forwarded-For` salvo para las redes configuradas:
+
+```yaml
+environment:
+  ProxyConfiable__Redes__0: "10.0.0.0/8"
+```
+
+### Problemas comunes
+
+| Síntoma | Causa / solución |
+|---|---|
+| `Bind for 0.0.0.0:3307 failed: port is already allocated` | Ya hay otro servicio en ese puerto. Cambia el puerto en `docker-compose.yml` o detén el otro contenedor. |
+| `Access denied for user 'catalogo_user'` | El volumen se creó con otra clave. Ejecuta `docker compose down -v` y vuelve a levantar. |
+| La API queda `unhealthy` | Revisa `docker compose logs api` para ver el error de arranque. |
+| Render tarda en responder la primera vez | En el plan Free de Render el servicio se duerme tras 15 minutos de inactividad y tarda ~1 minuto en despertar. |
+
+---
+
+## Endpoints
+
+| Método | Ruta | Quién |
+|---|---|---|
+| GET | `/health` | Cualquiera (sin rate limiting) |
+| POST | `/api/auth/login` | Cualquiera (máx. 5 intentos por minuto por IP) |
+| GET | `/api/auth/yo` | Con token |
+| GET | `/api/personajes`, `/api/personajes/ranking` | Con token (coordenadas ocultas) |
+| GET / PUT | `/api/personajes/{id}` | El propio usuario o Administrador |
+| GET | `/api/personajes/{id}/eventos` | El propio usuario o Administrador |
+| POST / DELETE | `/api/personajes[/{id}]` | Administrador |
+| GET | `/api/cartas`, `/api/cartas/{id}` | Con token |
+| POST / PUT | `/api/cartas[/{id}]` | El propio dueño o Administrador |
+| GET | `/api/planetas`, `/api/planetas/{id}` | Con token |
+| POST / PUT / DELETE | `/api/planetas[/{id}]` | Administrador |
+| GET | `/api/eventos`, `/api/eventos/{id}`, `/api/eventos/{id}/mvp` | Con token |
+| POST / PUT | `/api/eventos[/{id}]`, `/api/eventos/{id}/simular-batalla` | Administrador |
+| GET | `/api/reportes/planetas/mas-activos` | Con token |
+| GET | `/api/diagnostico/error` | Administrador (prueba de `ProblemDetails` 500) |
