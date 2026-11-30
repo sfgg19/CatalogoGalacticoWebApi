@@ -20,7 +20,12 @@ public class ContextoPeticionMiddleware
     public async Task InvokeAsync(HttpContext contexto)
     {
         var correlationId = Guid.NewGuid().ToString("N")[..8];
-        contexto.Response.Headers[CabeceraCorrelacion] = correlationId;
+        contexto.Items["CorrelationId"] = correlationId;
+        contexto.Response.OnStarting(() =>
+        {
+            contexto.Response.Headers[CabeceraCorrelacion] = correlationId;
+            return Task.CompletedTask;
+        });
 
         var ip = contexto.Connection.RemoteIpAddress?.ToString() ?? "desconocido";
         var agente = contexto.Request.Headers.UserAgent.ToString();
